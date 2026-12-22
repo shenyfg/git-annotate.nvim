@@ -27,10 +27,13 @@ Annotate your code like PyCharm/IntelliJ — in Neovim.
 
 执行 `:lua require("git_annotate").log()`，直接从 `HEAD` 打开变更文件、提交历史和单文件 diff 界面。使用当前文件所在仓库；无文件名或特殊 buffer 使用 cwd。退出后返回原编辑窗口。下面的 `f`、`p` / `n`、`K`、`O` 和 `<C-o>` 操作在这个界面同样可用。
 
+执行 `:lua require("git_annotate").log({ scope = "cwd" })`，提交历史只列出改动过 cwd 的提交，适合在大型仓库的子目录中打开 Neovim 时使用。初始位置是 `HEAD` 可达的最近一次此类提交；变更文件仍列出整个提交的文件。在仓库根目录执行时与 `log()` 相同。
+
 LazyVim 可在插件的 `keys` 中加入：
 
 ```lua
 { "<leader>gl", function() require("git_annotate").log() end, desc = "Git Log (Annotate)" },
+{ "<leader>gL", function() require("git_annotate").log({ scope = "cwd" }) end, desc = "Git Log cwd (Annotate)" },
 ```
 
 ### 侧边栏快捷键
@@ -60,7 +63,7 @@ LazyVim 可在插件的 `keys` 中加入：
 
 文件列表标题显示作者与本地时间：当天为 `shenyfg  Today 16:51`，其他日期为 `shenyfg  2026/8/25, 15:23`。diff 预览窗口的顶部标题显示提交说明的第一行，例如 `docs: 添加中英文 README 并完善插件文档`，切换文件或滚动 diff 时保持可见。文件路径显示在 diff 内容中，不再重复出现在标题里。在文件列表或 diff 预览区按 `K`，才展示 SHA、作者、时间与完整提交说明；可用 Vim 移动键滚动，按 `q` / `<Esc>` / `K` 关闭并返回原位置。未提交修改显示 `Working Tree · Not committed yet`。picker 使用专用布局，窄窗口下文件列表与 diff 改为上下排列。
 
-变更文件列表下方显示仓库提交历史（包含各分支与标签可达的提交），复用 Snacks 默认 Git log 的显示格式与高亮：提交图标、短 SHA、易读的提交时间、标题和作者，最新提交在上方。当前查看的 commit 自动定位并高亮。最初打开的提交，其图标前固定显示 `▶`；切换历史时三角保持不动，行高亮跟随正在查看的提交。在 diff 预览区按 `n` 可继续上一次搜索。在文件列表或搜索框的普通模式下，按 `p` 查看较新提交，按 `n` 查看较旧提交；文件列表、diff 和 `K` 信息会同步更新。切换提交会清空文件搜索，并尽量选中打开 annotate 的原文件。历史窗格自动跟随当前选择滚动。若从未提交行打开，历史顶部会保留 `Working Tree` 项，便于切回工作区修改。
+变更文件列表下方显示仓库提交历史（包含各分支与标签可达的提交），复用 Snacks 默认 Git log 的显示格式与高亮：提交图标、短 SHA、易读的提交时间、标题和作者，最新提交在上方。当前查看的 commit 自动定位并高亮。最初打开的提交，其图标前固定显示 `▶`；切换历史时三角保持不动，行高亮跟随正在查看的提交。在 diff 预览区按 `n` 可继续上一次搜索。在文件列表或搜索框的普通模式下，按 `p` 查看较新提交，按 `n` 查看较旧提交；按 `P` 跳到最新提交，按 `N` 跳到最旧提交（等待完整历史加载完成）；文件列表、diff 和 `K` 信息会同步更新。切换提交会清空文件搜索，并尽量选中打开 annotate 的原文件。历史窗格自动跟随当前选择滚动。若从未提交行打开，历史顶部会保留 `Working Tree` 项，便于切回工作区修改。
 
 ## 大提交保护
 

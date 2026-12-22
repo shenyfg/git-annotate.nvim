@@ -13,7 +13,7 @@ local function cancel_timer(timer)
 	end
 end
 
---- @param opts {cwd: string, sha?: string, working: boolean, on_select: function, format: function}
+--- @param opts {cwd: string, sha?: string, path?: string, working: boolean, on_select: function, format: function}
 function M.new(opts)
 	local self = setmetatable({
 		opts = opts,
@@ -84,6 +84,10 @@ function M:refresh()
 		self:move(1)
 	elseif not self.more and not self.filter_next then
 		self.pending_move = nil
+		if self.pending_last then
+			self.pending_last = nil
+			self:select(self.visible[#self.visible])
+		end
 	end
 	if not self.render_timer and not self.closed then
 		self.render_timer = vim.defer_fn(function()
@@ -123,7 +127,7 @@ function M:set_filter(query, restore_index)
 	self.filter_timer = nil
 	self.filter = vim.trim(query)
 	self.tokens = vim.split(vim.fn.tolower(query), "%s+", { trimempty = true })
-	self.pending_move, self.first, self.render_key = nil, nil, nil
+	self.pending_move, self.pending_last, self.first, self.render_key = nil, nil, nil, nil
 	self.restore_selection = nil
 	self.visible, self.positions = {}, {}
 	if restore_index and self.index ~= restore_index then
@@ -261,6 +265,7 @@ function M:load()
 			self.index = not self.restore_selection and 1 or nil
 		end
 		self.filter_next, self.first, self.render_key, self.message, self.restart = nil, nil, nil, nil, nil
+		self.pending_move, self.pending_last = nil, nil
 	end
 	self.started = true
 	self.request = (self.request or 0) + 1
@@ -271,6 +276,7 @@ function M:load()
 	self.cancel = require("git_annotate.history_stream").start({
 		cwd = self.opts.cwd,
 		sha = self.opts.sha,
+		path = self.opts.path,
 		on_record = function(fields)
 			if not valid() then
 				return
@@ -312,7 +318,7 @@ function M:move(delta)
 	if self.closed or not self.index then
 		return
 	end
-	self.pending_move = nil
+	self.pending_move, self.pending_last = nil, nil
 	local position = self.positions[self.index]
 	if not position then
 		return
@@ -329,6 +335,27 @@ function M:move(delta)
 	self.index = index
 	self:render()
 	self.opts.on_select(self.items[index])
+end
+
+function M:select(index)
+	if index and index ~= self.index then
+		self.index = index
+		self:render()
+		self.opts.on_select(self.items[index])
+	end
+end
+
+--- Select the newest or oldest visible commit; the oldest waits until history is fully loaded.
+--- @param oldest boolean
+function M:jump(oldest)
+	if self.closed or not self.index then
+		return
+	end
+	self.pending_move = nil
+	self.pending_last = oldest and (self.more or self.filter_next ~= nil) or nil
+	if not self.pending_last then
+		self:select(self.visible[oldest and #self.visible or 1])
+	end
 end
 
 function M:close()

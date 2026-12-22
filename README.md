@@ -28,10 +28,16 @@ and per-file diff directly at `HEAD`. It uses the current file's repository, or 
 for unnamed and special buffers. Closing the viewer returns to the original window.
 The `f`, `p` / `n`, `K`, `O` and `<C-o>` controls below work in this view too.
 
+Run `:lua require("git_annotate").log({ scope = "cwd" })` to limit history to commits
+touching cwd, useful when Neovim is opened in a subdirectory of a large repository.
+It starts at the newest such commit reachable from `HEAD`; changed files still list the
+whole commit. At the repository root it behaves like `log()`.
+
 For LazyVim, add this entry to the plugin's `keys`:
 
 ```lua
 { "<leader>gl", function() require("git_annotate").log() end, desc = "Git Log (Annotate)" },
+{ "<leader>gL", function() require("git_annotate").log({ scope = "cwd" }) end, desc = "Git Log cwd (Annotate)" },
 ```
 
 ### Sidebar Keymaps
@@ -61,7 +67,7 @@ Press `<C-o>` in the file list or search input to focus the diff preview, then p
 
 The file list title shows the author and local time, using `shenyfg  Today 16:51` for today or `shenyfg  2026/8/25, 15:23` for other dates. The diff preview title shows the commit subject while you switch files or scroll. File paths appear in the diff content instead of being repeated in the title. Press `K` in the file list or diff preview to see the SHA, author, date and full commit message, scroll with Vim movement keys, and press `q` / `<Esc>` / `K` to return to the previous pane. Uncommitted changes show `Working Tree · Not committed yet`. The picker uses a dedicated layout, stacking the file list above the diff in narrow windows.
 
-Repository history appears below the changed files, including commits reachable from branches and tags. Entries use the default Snacks Git log formatting: commit icon, abbreviated SHA, human-readable committer date, subject and author, with the same highlighting. Newest commits appear at the top. The current commit is highlighted and scrolled into view. A fixed `▶` before the commit icon identifies the commit originally opened; only the row highlight follows the commit being viewed. In the diff preview, `n` repeats the last search. In the file list or input, press `p` in normal mode to select a newer history entry, or `n` for an older one; changed files, diff and `K` information update together. Switching commits clears the file search and tries to select the original annotated file. The history pane follows the selection automatically. When opened from an uncommitted line, a `Working Tree` entry remains at the top so you can return to working tree changes.
+Repository history appears below the changed files, including commits reachable from branches and tags. Entries use the default Snacks Git log formatting: commit icon, abbreviated SHA, human-readable committer date, subject and author, with the same highlighting. Newest commits appear at the top. The current commit is highlighted and scrolled into view. A fixed `▶` before the commit icon identifies the commit originally opened; only the row highlight follows the commit being viewed. In the diff preview, `n` repeats the last search. In the file list or input, press `p` in normal mode to select a newer history entry, or `n` for an older one; `P` selects the newest entry and `N` the oldest, waiting for the full history to load; changed files, diff and `K` information update together. Switching commits clears the file search and tries to select the original annotated file. The history pane follows the selection automatically. When opened from an uncommitted line, a `Working Tree` entry remains at the top so you can return to working tree changes.
 
 ## Large commit protection
 

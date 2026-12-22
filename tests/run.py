@@ -393,6 +393,42 @@ history:close()
 assert(kills == 0)
 '''
 
+CASES['newest jumps immediately and oldest waits for the full matching history'] = HISTORY_PREAMBLE + r'''
+local history = history_at(5)
+history:load()
+records(requests[1], 1, 100)
+history:jump(false)
+assert(history.index == 1 and selected[#selected] == sha(1))
+history:jump(true)
+assert(history.index == 1 and history.pending_last and #selected == 1)
+records(requests[1], 101, 210)
+assert(history.index == 1 and history.pending_last)
+requests[1].on_exit()
+assert(history.index == 210 and not history.pending_last and selected[#selected] == sha(210))
+history:jump(false)
+assert(history.index == 1)
+history:set_filter('alice')
+wait_for(function() return not history.filter_next end)
+history:jump(true)
+assert(history.index == 205 and selected[#selected] == sha(205))
+history:jump(false)
+history:jump(true)
+assert(history.index == 205 and #selected == 4)
+history:close()
+'''
+
+CASES['a later move cancels a pending oldest jump'] = HISTORY_PREAMBLE + r'''
+local history = history_at(5)
+history:load()
+records(requests[1], 1, 100)
+history:jump(true)
+history:move(-1)
+assert(history.index == 4 and not history.pending_last)
+requests[1].on_exit()
+assert(history.index == 4 and selected[#selected] == sha(4))
+history:close()
+'''
+
 CASES['commit filtering processes arriving records and applies the latest literal query'] = HISTORY_PREAMBLE + r'''
 local history = history_at(1)
 history:load()
@@ -556,6 +592,15 @@ check("import sys; sys.stderr.write('broken history'); sys.exit(7)", 'broken his
 check("import os; os.write(1,b'partial')", 'Incomplete Git history record')
 check("import os; os.write(1,b'x'*(2*1024*1024+1))", 'History entry exceeds the 2 MiB limit')
 check("import os,signal; os.kill(os.getpid(),signal.SIGTERM)", 'terminated by signal')
+'''
+
+CASES['history stream limits Git log to the requested pathspec'] = STREAM_PREAMBLE + r'''
+producer = 'pass'
+local done = false
+Stream.start({cwd=REPO, path=':(top,literal)lua/', on_record=function() end, on_batch=function() end,
+  on_exit=function() done=true end})
+wait_for(function() return done end)
+assert(command[#command-1]=='--' and command[#command]==':(top,literal)lua/', vim.inspect(command))
 '''
 
 CASES['history reports spawn failure and cancellation suppresses a pending failure callback'] = r'''
@@ -1391,6 +1436,30 @@ release() -- Parent lookup starts the changed-file query.
 release() -- Ignore the stale file list.
 assert(#Snacks.picker.get() == 0 and windows() == 1)
 ''',
+    'cwd-scoped log starts at the newest cwd commit and lists only commits touching cwd': r'''
+local dir = 'lua/git_annotate'
+local expected = vim.split(git({'log', '--all', '--format=%h', 'HEAD', '--', dir}), '\n')
+local newest = git({'log', '-1', '--format=%H', 'HEAD', '--', dir}):sub(1, 8)
+vim.cmd.cd(REPO .. '/' .. dir)
+M.log({scope = 'cwd'})
+local picker
+wait_for(function()
+  picker = Snacks.picker.get()[1]
+  return picker and picker.list.win:win_valid()
+end)
+history_loaded(picker)
+assert(selected_commit(picker) == newest)
+local win = history_win(picker)
+wait_for(function()
+  return #vim.tbl_filter(function(line) return line:match('%x%x%x%x%x%x%x') end,
+    vim.api.nvim_buf_get_lines(win.buf, 0, -1, false)) == #expected
+end)
+for _, line in ipairs(vim.api.nvim_buf_get_lines(win.buf, 0, -1, false)) do
+  local sha = line:match(' (%x%x%x%x%x%x%x+) ')
+  assert(not sha or vim.tbl_contains(expected, sha), line)
+end
+picker:close()
+''',
     'standalone log reports Git errors without opening a picker': r'''
 vim.cmd.enew()
 vim.cmd.cd('/tmp')
@@ -1988,6 +2057,17 @@ history:close()
 win:close()
 '''
 
+
+SNACKS_CASES['P and N select the newest and oldest history commits'] = r'''
+local commits = vim.split(git({'log', '--all', '--date-order', '--format=%H', 'HEAD'}), '\n')
+local picker = open_picker(git({'rev-parse', 'HEAD~1'}))
+history_loaded(picker)
+key('N')
+wait_for(function() return selected_commit(picker) == commits[#commits]:sub(1, 8) end)
+key('P')
+wait_for(function() return selected_commit(picker) == commits[1]:sub(1, 8) end)
+close_picker(picker)
+'''
 
 SNACKS_CASES['Snacks resume restores history display and navigation after closing the picker'] = r'''
 local picker=open_picker()

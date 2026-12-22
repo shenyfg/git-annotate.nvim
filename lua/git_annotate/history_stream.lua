@@ -5,7 +5,7 @@ local MAX_RECORD_BYTES = 2 * 1024 * 1024
 local MAX_ERROR_BYTES = 16 * 1024
 
 --- Read one Git history traversal with bounded buffering and cooperative parsing.
---- @param opts {cwd: string, sha?: string, on_record: function, on_batch: function, on_exit: function}
+--- @param opts {cwd: string, sha?: string, path?: string, on_record: function, on_batch: function, on_exit: function}
 --- @return function cancel
 function M.start(opts)
 	local stdout, stderr = uv.new_pipe(false), uv.new_pipe(false)
@@ -160,6 +160,9 @@ function M.start(opts)
 		args[#args + 1] = opts.sha
 	end
 	args[#args + 1] = "--"
+	if opts.path then
+		args[#args + 1] = opts.path
+	end
 	local spawn_error
 	process, spawn_error = uv.spawn(
 		"git",

@@ -1047,7 +1047,7 @@ local function focus_picker_file(picker, source_file, fallback_cwd, attempt, val
 end
 
 --- 构建 commit/working tree 共用的文件 + diff picker 配置
---- @param state {working: boolean, sha?: string, root?: boolean, cwd: string}
+--- @param state {working: boolean, sha?: string, root?: boolean, cwd: string, path?: string}
 --- @param ann_win integer
 --- @param main_win integer
 --- @param source_file string
@@ -1064,6 +1064,7 @@ local function change_picker_opts(state, ann_win, main_win, source_file)
 	local history = require("git_annotate.history").new({
 		cwd = state.cwd,
 		sha = state.sha,
+		path = state.path,
 		working = state.working,
 		format = function(item)
 			return Snacks.picker.format.git_log(item, active_picker)
@@ -1380,6 +1381,8 @@ local function change_picker_opts(state, ann_win, main_win, source_file)
 		if pane ~= "preview" then
 			mappings.n = { "git_annotate_older", mode = "n", desc = "Show older commit" }
 			mappings.p = { "git_annotate_newer", mode = "n", desc = "Show newer commit" }
+			mappings.P = { "git_annotate_newest", mode = "n", desc = "Show newest commit" }
+			mappings.N = { "git_annotate_oldest", mode = "n", desc = "Show oldest commit" }
 		end
 		return mappings
 	end
@@ -1451,6 +1454,12 @@ local function change_picker_opts(state, ann_win, main_win, source_file)
 			git_annotate_newer = function()
 				history:move(-1)
 			end,
+			git_annotate_newest = function()
+				history:jump(false)
+			end,
+			git_annotate_oldest = function()
+				history:jump(true)
+			end,
 			git_annotate_info = show_info,
 			git_annotate_browse = function()
 				open_commit_browser(state.working and "" or state.sha, main_win)
@@ -1519,7 +1528,8 @@ end
 --- @param main_win integer
 --- @param cwd string
 --- @param valid? fun(): boolean
-local function open_change_picker(sha, ann_win, main_win, cwd, valid)
+--- @param path? string history pathspec
+local function open_change_picker(sha, ann_win, main_win, cwd, valid, path)
 	if not vim.api.nvim_win_is_valid(ann_win) or not vim.api.nvim_win_is_valid(main_win) then
 		vim.notify("Git annotate: annotate or source window closed", vim.log.levels.WARN)
 		return
@@ -1533,7 +1543,7 @@ local function open_change_picker(sha, ann_win, main_win, cwd, valid)
 	local source_buf = vim.api.nvim_win_get_buf(main_win)
 	local source_file = vim.api.nvim_buf_get_name(source_buf)
 	local working = is_uncommitted(sha)
-	local state = { working = working, sha = not working and sha or nil, cwd = cwd }
+	local state = { working = working, sha = not working and sha or nil, cwd = cwd, path = path }
 
 	if working then
 		vim.api.nvim_set_current_win(main_win)
@@ -1569,16 +1579,20 @@ end
 
 --- Open repository history at HEAD using the annotate diff picker.
 --- Uses the current file's directory, or cwd for unnamed and special buffers.
-function M.log()
+--- With `scope = "cwd"`, uses cwd and only lists commits touching it.
+--- @param opts? {scope?: "cwd"}
+function M.log(opts)
 	local ok, snacks = pcall(require, "snacks")
 	if not ok or not snacks.picker then
 		vim.notify("Git annotate: log requires snacks.nvim", vim.log.levels.WARN)
 		return
 	end
+	local scoped = opts and opts.scope == "cwd"
 	local win = vim.api.nvim_get_current_win()
 	local buf = vim.api.nvim_get_current_buf()
 	local filename = vim.api.nvim_buf_get_name(buf)
-	local cwd = vim.bo[buf].buftype == "" and filename ~= "" and vim.fn.fnamemodify(filename, ":h") or vim.fn.getcwd()
+	local cwd = not scoped and vim.bo[buf].buftype == "" and filename ~= "" and vim.fn.fnamemodify(filename, ":h")
+		or vim.fn.getcwd()
 	log_request = log_request + 1
 	local request = log_request
 	local function valid()
@@ -1590,7 +1604,7 @@ function M.log()
 	end
 
 	vim.system(
-		{ "git", "rev-parse", "--show-toplevel", "--verify", "HEAD" },
+		{ "git", "rev-parse", "--show-toplevel", "--show-prefix", "--verify", "HEAD" },
 		{ cwd = cwd, text = true },
 		vim.schedule_wrap(function(result)
 			if not valid() then
@@ -1600,12 +1614,36 @@ function M.log()
 				vim.notify("Git annotate: " .. result.stderr, vim.log.levels.ERROR)
 				return
 			end
-			local root, sha = result.stdout:match("^(.-)\n(%x+)\n?$")
+			local root, prefix, sha = result.stdout:match("^(.-)\n(.-)\n(%x+)\n?$")
 			if not root or not sha then
 				vim.notify("Git annotate: failed to resolve repository HEAD", vim.log.levels.ERROR)
 				return
 			end
-			open_change_picker(sha, win, win, root, valid)
+			if not scoped or prefix == "" then
+				open_change_picker(sha, win, win, root, valid)
+				return
+			end
+			-- Start from the newest HEAD commit touching cwd; HEAD itself may not.
+			local path = ":(top,literal)" .. prefix
+			vim.system(
+				{ "git", "log", "-1", "--format=%H", "HEAD", "--", path },
+				{ cwd = root, text = true },
+				vim.schedule_wrap(function(scoped_result)
+					if not valid() then
+						return
+					end
+					if scoped_result.code ~= 0 then
+						vim.notify("Git annotate: " .. scoped_result.stderr, vim.log.levels.ERROR)
+						return
+					end
+					local scoped_sha = scoped_result.stdout:match("^(%x+)")
+					if not scoped_sha then
+						vim.notify("Git annotate: no commits touch " .. prefix, vim.log.levels.WARN)
+						return
+					end
+					open_change_picker(scoped_sha, win, win, root, valid, path)
+				end)
+			)
 		end)
 	)
 end
