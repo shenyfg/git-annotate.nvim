@@ -54,6 +54,23 @@ local function hold_exits()
 end
 '''
 CASES = {
+    'the sidebar follows background across themes': r'''
+local function hl(name) return vim.api.nvim_get_hl(0, {name = name, link = false}) end
+vim.o.background = 'dark'
+vim.cmd.colorscheme('vim')
+open()
+assert(hl('GitAnnotateAge1').bg == 0x252830)
+vim.o.background = 'light'
+assert(vim.g.colors_name == 'vim')
+assert(hl('GitAnnotateAge1').bg == 0xedf1f6 and hl('GitAnnotateAge12').bg == 0xffd7a3)
+vim.cmd.colorscheme('default')
+assert(hl('GitAnnotateAge1').bg == 0xedf1f6 and hl('GitAnnotateAge12').bg == 0xffd7a3)
+assert(hl('GitAnnotateUncommitted').bg == hl('DiffAdd').bg)
+vim.o.background = 'dark'
+vim.cmd.colorscheme('vim')
+assert(hl('GitAnnotateAge1').bg == 0x252830 and hl('GitAnnotateAge12').bg == 0x7a4a1a)
+key('q')
+''',
     'switching between annotate and source synchronizes rows and preserves target columns': r'''
 vim.cmd.enew()
 local lines, annotations = {}, {}

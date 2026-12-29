@@ -109,12 +109,47 @@ local function parse_blame(blame_output)
 	return annotations
 end
 
+local AGE_STEPS = 12
+
+local function blend_color(first, last, ratio)
+	local function channel(shift)
+		local from = bit.band(bit.rshift(first, shift), 0xff)
+		local to = bit.band(bit.rshift(last, shift), 0xff)
+		return math.floor(from + ratio * (to - from))
+	end
+	return string.format("#%02x%02x%02x", channel(16), channel(8), channel(0))
+end
+
+local function define_highlights()
+	-- Older commits are cool gray-blue, newer commits warm orange.
+	local light = vim.o.background == "light"
+	local old_bg, new_bg = 0x252830, 0x7a4a1a
+	local old_fg, new_fg = 0x606878, 0xf0c080
+	if light then
+		old_bg, new_bg = 0xedf1f6, 0xffd7a3
+		old_fg, new_fg = 0x414f63, 0x693706
+	end
+	for i = 1, AGE_STEPS do
+		local ratio = (i - 1) / (AGE_STEPS - 1)
+		vim.api.nvim_set_hl(0, "GitAnnotateAge" .. i, {
+			bg = blend_color(old_bg, new_bg, ratio),
+			fg = blend_color(old_fg, new_fg, ratio),
+		})
+	end
+	-- 未提交行：继承 DiffAdd 配色，加斜体
+	local diffadd = vim.api.nvim_get_hl(0, { name = "DiffAdd", link = false })
+	vim.api.nvim_set_hl(0, "GitAnnotateUncommitted", {
+		default = true,
+		bg = diffadd.bg,
+		fg = diffadd.fg,
+		italic = true,
+	})
+end
+
 --- 根据时间戳计算渐变高亮
 --- @param annotations {text: string, author_time: integer}[]
 --- @param buf integer
 local function apply_highlights(annotations, buf)
-	local N = 12 -- 渐变色阶数
-
 	-- 计算时间范围（忽略未提交行 time=0）
 	local min_t, max_t
 	for _, ann in ipairs(annotations) do
@@ -131,33 +166,6 @@ local function apply_highlights(annotations, buf)
 	min_t = min_t or 0
 	max_t = max_t or min_t
 
-	-- 配色方案：新提交暖橙色，越旧越冷越暗（IntelliJ 风格）
-	-- 新 (ratio=1): #7a4a1a fg=#f0c080  暖橙棕，高饱和
-	-- 旧 (ratio=0): #252830 fg=#606878  冷灰蓝，低饱和暗淡
-	for i = 1, N do
-		local ratio = (i - 1) / math.max(N - 1, 1)
-		-- bg: 冷灰蓝 #252830 → 暖橙棕 #7a4a1a
-		local bg_r = math.floor(0x25 + ratio * (0x7a - 0x25))
-		local bg_g = math.floor(0x28 + ratio * (0x4a - 0x28))
-		local bg_b = math.floor(0x30 + ratio * (0x1a - 0x30))
-		-- fg: 暗灰 #606878 → 亮橙 #f0c080，保持可读性
-		local fg_r = math.floor(0x60 + ratio * (0xf0 - 0x60))
-		local fg_g = math.floor(0x68 + ratio * (0xc0 - 0x68))
-		local fg_b = math.floor(0x78 + ratio * (0x80 - 0x78))
-		vim.api.nvim_set_hl(0, "GitAnnotateAge" .. i, {
-			bg = string.format("#%02x%02x%02x", bg_r, bg_g, bg_b),
-			fg = string.format("#%02x%02x%02x", fg_r, fg_g, fg_b),
-		})
-	end
-	-- 未提交行：继承 DiffAdd 配色，加斜体
-	local diffadd = vim.api.nvim_get_hl(0, { name = "DiffAdd", link = false })
-	vim.api.nvim_set_hl(0, "GitAnnotateUncommitted", {
-		default = true,
-		bg = diffadd.bg,
-		fg = diffadd.fg,
-		italic = true,
-	})
-
 	local ns = vim.api.nvim_create_namespace("git_annotate")
 	for idx, ann in ipairs(annotations) do
 		local hl_group
@@ -166,7 +174,7 @@ local function apply_highlights(annotations, buf)
 		else
 			local t = ann.author_time
 			local ratio = (max_t == min_t) and 1 or (t - min_t) / (max_t - min_t)
-			local bucket = math.min(N, math.floor(ratio * (N - 1)) + 1)
+			local bucket = math.min(AGE_STEPS, math.floor(ratio * (AGE_STEPS - 1)) + 1)
 			hl_group = "GitAnnotateAge" .. bucket
 		end
 		vim.api.nvim_buf_set_extmark(buf, ns, idx - 1, 0, {
@@ -1851,6 +1859,7 @@ function M._open_sidebar(annotations, bufnr, main_win, top, current_line, cwd)
 	end
 	vim.api.nvim_win_set_width(ann_win, max_width + 1)
 
+	define_highlights()
 	apply_highlights(annotations, ann_buf)
 
 	-- buffer 属性
@@ -1911,6 +1920,12 @@ function M._open_sidebar(annotations, bufnr, main_win, top, current_line, cwd)
 	setup_keymaps(ann_buf, ann_win, main_win, annotations, cwd)
 
 	local group = vim.api.nvim_create_augroup("GitAnnotateSync" .. ann_win, { clear = true })
+	vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = define_highlights })
+	vim.api.nvim_create_autocmd("OptionSet", {
+		group = group,
+		pattern = "background",
+		callback = define_highlights,
+	})
 	local cleaned = false
 	local function cleanup()
 		if cleaned then
